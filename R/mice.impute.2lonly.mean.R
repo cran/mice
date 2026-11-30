@@ -25,7 +25,7 @@
 #' missing \code{y} by filling in the class mean.
 #'
 #' For factor variables, \code{mice.impute.2lonly.mean()} imputes the
-#' most frequently occuring category within the class.
+#' most frequently occurring category within the class.
 #'
 #' If there are no observed \code{y} in the class, all entries of the
 #' class are set to \code{NA}. Note that this may produce problems
@@ -67,17 +67,24 @@ mice.impute.2lonly.mean <- function(y, ry, x, type, wy = NULL, ...) {
   if (is.factor(y)) {
     ym <- aggregate(yobs, list(classobs), median, na.rm = TRUE)
     ym$x <- as.integer(ym$x)
-    return(apply(as.matrix(classmis), 1,
+    return(apply(
+      as.matrix(classmis),
+      1,
       function(z, y, lev) lev[y[z == y[, 1], 2]],
-      y = ym, lev = levels(y), ...
+      y = ym,
+      lev = levels(y),
+      ...
     ))
   }
 
   # otherwise: return the class means
   ym <- aggregate(yobs, list(classobs), mean, na.rm = TRUE)
-  z <- apply(as.matrix(classmis), 1,
+  z <- apply(
+    as.matrix(classmis),
+    1,
     function(z, y) y[z == y[, 1], 2],
-    y = ym, ...
+    y = ym,
+    ...
   )
   z[is.nan(z)] <- NA
   z

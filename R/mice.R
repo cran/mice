@@ -130,6 +130,79 @@
 #' to turn off this behavior by specifying the
 #' argument \code{auxiliary = FALSE}.
 #'
+#' @section Parallel imputation:
+#' The \code{m} chains of the Gibbs sampler are independent: imputation
+#' \code{i} only uses the values from chain \code{i}. With
+#' \code{future = TRUE}, \code{mice()} initializes the imputations as usual,
+#' and then runs each chain over all \code{maxit} iterations as a separate
+#' future by \code{future.apply::future_lapply()}. The results are combined
+#' into one \code{mids} object, including \code{chainMean}, \code{chainVar}
+#' and \code{loggedEvents}.
+#'
+#' The chains run on the \pkg{future} plan set by the user, which
+#' \code{mice()} uses as is and never changes. The user thus chooses the
+#' backend and the number of workers, for example
+#' \code{future::plan(future::multisession, workers = 4)}. Under the default
+#' plan, \code{sequential}, the chains run one after the other.
+#'
+#' Each chain gets its own random number stream (\code{future.seed = TRUE}).
+#' Results with the same \code{seed} are therefore reproducible across runs
+#' with \code{future = TRUE}, also for a different plan or number of workers,
+#' but they differ from those of \code{future = FALSE}, where all chains
+#' draw from one random number stream.
+#'
+#' Running chains in parallel adds the cost of starting workers and copying
+#' the data to them. It pays off for large data or for slow imputation
+#' methods, but usually not for small data. With \code{print = TRUE},
+#' \code{mice()} reports the plan, the number of workers that ran the
+#' chains and the total time, instead of the iteration history.
+#' Imputation methods defined by the user, for example
+#' \code{mice.impute.mymethod()} in the global environment, are sent to the
+#' workers, together with the objects from the global environment they use.
+#' Imputation methods from other packages must be installed on the workers.
+#' Within \code{post}, the column index \code{i} is always 1, as each
+#' worker holds one chain; use \code{chain} for the imputation number (see
+#' argument \code{post}).
+#' Methods that are multithreaded themselves can oversubscribe the cores
+#' when several chains run at the same time. \pkg{future} prevents nested
+#' parallelism by setting \code{parallelly::availableCores()} to 1 on its
+#' workers, and \code{method = "rf"} caps the number of threads of
+#' \pkg{ranger} and \pkg{literanger} at this value, so each chain then uses
+#' one thread. This does not change the imputations. A thread count set by
+#' the user takes precedence (see \code{\link{mice.impute.rf}()}). Other
+#' sources of threads, such as a multithreaded BLAS library, are not
+#' limited by \code{mice()}.
+#' The \code{mids} object stores the plan, the number of workers and the
+#' process id of each chain (\code{future}), and the state of the random
+#' number stream of each chain (\code{chainSeed}).
+#' \code{\link{mice.mids}()} uses these to continue the chains as futures,
+#' with the same result as a single call with all iterations.
+#'
+#' @section Errors during imputation:
+#' If an imputation method or a \code{post} statement fails, \code{mice()}
+#' stops with an error of class \code{mice_sampler_error} that names the
+#' iteration, the imputation (the chain), the variable and the method at
+#' which the error occurred, followed by the original message. This also
+#' holds for \code{future = TRUE}, where a failing chain stops all chains.
+#' The fields \code{iteration}, \code{imputation}, \code{variable},
+#' \code{method} and \code{post} of the condition contain these details, and
+#' the field \code{parent} holds the original error, e.g.
+#' \code{e <- tryCatch(mice(...), error = identity); e$parent}.
+#'
+#' @section Progress reporting:
+#' If the \pkg{progressr} package is installed, \code{mice()} and
+#' \code{\link{mice.mids}()} signal one progress step after each iteration of
+#' each chain, \code{m * maxit} steps in total, with a message such as
+#' \code{"iter 3, imp 2"}. This works for both \code{future = FALSE} and
+#' \code{future = TRUE}; in the latter case the steps are relayed from the
+#' workers while the chains run. The progress is only shown if the user
+#' enables it, for example by
+#' \code{progressr::with_progress(imp <- mice(nhanes, future = TRUE))}, or
+#' for the whole session by \code{progressr::handlers(global = TRUE)}. The
+#' function \code{progressr::handlers()} sets the type of display. Without a
+#' handler, or without \pkg{progressr}, nothing is shown. Progress reporting
+#' does not change the imputations.
+#'
 #' @param data A data frame or a matrix containing the incomplete data.  Missing
 #' values are coded as \code{NA}.
 #' @param m Number of multiple imputations. The default is \code{m=5}.
@@ -149,7 +222,9 @@
 #' By default, the \code{predictorMatrix} is a square matrix of \code{ncol(data)}
 #' rows and columns with all 1's, except for the diagonal.
 #' Note: For two-level imputation models (which have \code{"2l"} in their names)
-#' other codes (e.g, \code{2} or \code{-2}) are also allowed.
+#' other codes (e.g, \code{2} or \code{-2}) are also allowed. The cluster
+#' variable (code \code{-2}) can be integer, numeric or factor, but not
+#' character. See the article "Codes in the predictor matrix".
 #' @param ignore A logical vector of \code{nrow(data)} elements indicating
 #' which rows are ignored when creating the imputation model. The default
 #' \code{NULL} includes all rows that have an observed value of the variable
@@ -165,7 +240,7 @@
 #' created. The default, \code{where = is.na(data)}, specifies that the
 #' missing data should be imputed. The \code{where} argument may be used to
 #' overimpute observed data, or to skip imputations for selected missing values.
-#' Note: Imputation methods that generate imptutations outside of
+#' Note: Imputation methods that generate imputations outside of
 #' \code{mice}, like \code{mice.impute.panImpute()} may depend on a complete
 #' predictor space. In that case, a custom \code{where} matrix can not be
 #' specified.
@@ -225,6 +300,15 @@
 #' imputed values during the iterations.
 #' The default is a vector of empty strings, indicating no post-processing.
 #' Multivariate (block) imputation methods ignore the \code{post} parameter.
+#' The expression can use the current variable \code{j}, the iteration
+#' \code{k}, the column \code{i} of the imputations and the imputation
+#' number \code{chain}, for example
+#' \code{"imp[[j]][, i] <- squeeze(imp[[j]][, i], c(100, 300))"}. Use
+#' \code{i} to index \code{imp[[j]]}, and \code{chain} for anything that
+#' should differ between imputations, e.g.
+#' \code{"imp[[j]][, i] <- imp[[j]][, i] + delta[chain]"}. The two are equal
+#' for \code{future = FALSE}, but with \code{future = TRUE} each chain
+#' has only one column, so \code{i} is always 1.
 #' @param defaultMethod A vector of length 4 containing the default
 #' imputation methods for 1) numeric data, 2) factor data with 2 levels, 3)
 #' factor data with > 2 unordered levels, and 4) factor data with > 2
@@ -234,8 +318,14 @@
 #' polytomous regression imputation for unordered categorical data (factor > 2
 #' levels) \code{polr}, proportional odds model for (ordered, > 2 levels).
 #' @param maxit A scalar giving the number of iterations. The default is 5.
-#' @param printFlag If \code{TRUE}, \code{mice} will print history on console.
-#' Use \code{print=FALSE} for silent computation.
+#' @param print Logical. If \code{TRUE} (default), \code{mice()} prints the
+#' iteration history on the console. Use \code{print = FALSE} for silent
+#' computation. The default can be set for the session by
+#' \code{options(mice.print = FALSE)}.
+#' @param printFlag Legacy name of \code{print}, kept for backward
+#' compatibility. If given, it takes precedence over \code{print}. New
+#' code should use \code{print}. The option \code{mice.printFlag} is
+#' still respected if \code{mice.print} is not set.
 #' @param seed An integer that is used as argument by the \code{set.seed()} for
 #' offsetting the random number generator. Default is to leave the random number
 #' generator alone.
@@ -245,6 +335,15 @@
 #' are created by a simple random draw from the data. Note that specification of
 #' \code{data.init} will start all \code{m} Gibbs sampling streams from the same
 #' imputation.
+#' @param future Logical. If \code{TRUE}, the \code{m} imputation chains are
+#' run as futures on the current \pkg{future} plan, using the \pkg{future}
+#' and \pkg{future.apply} packages. Set the plan before the call, e.g. by
+#' \code{future::plan(future::multisession)}, to run the chains in parallel.
+#' The default \code{future = FALSE} uses the classic sequential sampler,
+#' which performs each iteration for all chains before it starts the next
+#' one, and, with \code{print = TRUE}, prints the iteration history while
+#' it runs. See the section
+#' \emph{Parallel imputation} for details.
 #' @param \dots Named arguments that are passed down to the univariate imputation
 #' functions.
 #'
@@ -256,7 +355,8 @@
 #' Roel de Jong, Jason Turner, Lisa Doove,
 #' John Fox, Frank E. Harrell, and Peter Malewski.
 #' @seealso \code{\link[=mids-class]{mids}}, \code{\link{with.mids}},
-#' \code{\link{set.seed}}, \code{\link{complete}}
+#' \code{\link{set.seed}}, \code{\link{complete}},
+#' \code{\link[future]{plan}}, \code{\link[future.apply]{future_lapply}}
 #' @references Van Buuren, S., Groothuis-Oudshoorn, K. (2011). \code{mice}:
 #' Multivariate Imputation by Chained Equations in \code{R}. \emph{Journal of
 #' Statistical Software}, \bold{45}(3), 1-67.
@@ -318,28 +418,35 @@
 #' complete(imp.test2, 2)
 #' }
 #' @export
-mice <- function(data,
-                 m = 5,
-                 method = NULL,
-                 predictorMatrix,
-                 ignore = NULL,
-                 where = NULL,
-                 blocks,
-                 visitSequence = NULL,
-                 formulas,
-                 calltype = NULL,
-                 blots = NULL,
-                 post = NULL,
-                 defaultMethod = c("pmm", "logreg", "polyreg", "polr"),
-                 maxit = 5,
-                 printFlag = TRUE,
-                 seed = NA,
-                 data.init = NULL,
-                 ...) {
+mice <- function(
+  data,
+  m = 5,
+  method = NULL,
+  predictorMatrix,
+  ignore = NULL,
+  where = NULL,
+  blocks,
+  visitSequence = NULL,
+  formulas,
+  calltype = NULL,
+  blots = NULL,
+  post = NULL,
+  defaultMethod = c("pmm", "logreg", "polyreg", "polr"),
+  maxit = 5,
+  print = getOption("mice.print", getOption("mice.printFlag", TRUE)),
+  seed = NA,
+  data.init = NULL,
+  future = FALSE,
+  ...,
+  printFlag = print
+) {
   call <- match.call()
   check.deprecated(...)
+  check.removed(future, ...)
 
-  if (!is.na(seed)) set.seed(seed)
+  if (!is.na(seed)) {
+    set.seed(seed)
+  }
 
   # check form of data and m
   data <- check.dataform(data)
@@ -429,8 +536,11 @@ mice <- function(data,
 
   # check visitSequence, edit predictorMatrix for monotone
   user.visitSequence <- visitSequence
-  visitSequence <- check.visitSequence(visitSequence,
-    data = data, where = where, blocks = blocks
+  visitSequence <- check.visitSequence(
+    visitSequence,
+    data = data,
+    where = where,
+    blocks = blocks
   )
   predictorMatrix <- mice.edit.predictorMatrix(
     predictorMatrix = predictorMatrix,
@@ -439,15 +549,19 @@ mice <- function(data,
     maxit = maxit
   )
   method <- check.method(
-    method = method, data = data, where = where,
-    blocks = blocks, defaultMethod = defaultMethod
+    method = method,
+    data = data,
+    where = where,
+    blocks = blocks,
+    defaultMethod = defaultMethod
   )
+  cluster.na <- check.cluster.missing(data, predictorMatrix, method, blocks)
   post <- check.post(post, data)
   blots <- check.blots(blots, data, blocks)
   ignore <- check.ignore(ignore, data)
 
   # data frame for storing the event log
-  state <- list(it = 0, im = 0, dep = "", meth = "", log = FALSE)
+  .mice.state <- list(it = 0, im = 0, dep = "", meth = "", log = FALSE)
   loggedEvents <- data.frame(it = 0, im = 0, dep = "", meth = "", out = "")
 
   # edit imputation setup
@@ -462,26 +576,82 @@ mice <- function(data,
   predictorMatrix <- setup$predictorMatrix
   visitSequence <- setup$visitSequence
   post <- setup$post
+  for (h in no.predictors(method, predictorMatrix, where, blocks, calltype)) {
+    .mice.state$dep <- h
+    .mice.state$meth <- method[[h]]
+    updateLog(out = "no predictors: imputed by an intercept-only model")
+  }
+  for (j in cluster.na) {
+    .mice.state$dep <- j
+    .mice.state$meth <- ""
+    updateLog(
+      out = paste0(
+        "cluster variable has ",
+        sum(is.na(data[[j]])),
+        " missing values: these rows are not imputed by methods that use it"
+      )
+    )
+  }
+  .mice.state$dep <- .mice.state$meth <- ""
 
   # initialize imputations
   nmis <- apply(is.na(data), 2, sum)
   imp <- initialize.imp(
-    data, m, ignore, where, blocks, visitSequence,
-    method, nmis, data.init
+    data,
+    m,
+    ignore,
+    where,
+    blocks,
+    visitSequence,
+    method,
+    nmis,
+    data.init
   )
 
   # and iterate...
   from <- 1
   to <- from + maxit - 1
-  q <- sampler(
-    data, m, ignore, where, imp, blocks, method,
-    visitSequence, predictorMatrix, formulas,
-    calltype, blots,
-    post, c(from, to), printFlag, ...
+  future <- isTRUE(future)
+  if (future) {
+    check.future()
+  }
+  sampler.fun <- if (future) sampler.future else sampler
+  progress <- make.progress(m * maxit)
+  q <- sampler.fun(
+    data = data,
+    m = m,
+    ignore = ignore,
+    where = where,
+    imp = imp,
+    blocks = blocks,
+    method = method,
+    visitSequence = visitSequence,
+    predictorMatrix = predictorMatrix,
+    formulas = formulas,
+    calltype = calltype,
+    blots = blots,
+    post = post,
+    fromto = c(from, to),
+    printFlag = printFlag,
+    ...,
+    progress = progress
   )
 
-  if (!state$log) loggedEvents <- NULL
-  if (state$log) row.names(loggedEvents) <- seq_len(nrow(loggedEvents))
+  # append events logged by the chains to those from the setup
+  if (future && !is.null(q$loggedEvents)) {
+    if (.mice.state$log) {
+      loggedEvents <- rbind(loggedEvents, q$loggedEvents)
+    } else {
+      loggedEvents <- q$loggedEvents
+    }
+    .mice.state$log <- TRUE
+  }
+  if (!.mice.state$log) {
+    loggedEvents <- NULL
+  }
+  if (.mice.state$log) {
+    row.names(loggedEvents) <- seq_len(nrow(loggedEvents))
+  }
 
   ## save, and return
   midsobj <- mids(
@@ -502,15 +672,23 @@ mice <- function(data,
     ignore = ignore,
     seed = seed,
     iteration = q$iteration,
-    lastSeedValue = get(".Random.seed",
-      envir = globalenv(), mode = "integer",
-      inherits = FALSE),
+    lastSeedValue = get(
+      ".Random.seed",
+      envir = globalenv(),
+      mode = "integer",
+      inherits = FALSE
+    ),
     chainMean = q$chainMean,
     chainVar = q$chainVar,
-    loggedEvents = loggedEvents)
+    loggedEvents = loggedEvents,
+    future = q$future,
+    chainSeed = q$chainSeed
+  )
 
   if (!is.null(midsobj$loggedEvents)) {
-    warning("Number of logged events: ", nrow(midsobj$loggedEvents),
+    warning(
+      "Number of logged events: ",
+      nrow(midsobj$loggedEvents),
       call. = FALSE
     )
   }

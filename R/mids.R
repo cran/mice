@@ -22,6 +22,7 @@
 #' @param chainMean Calculated field
 #' @param chainVar Calculated field
 #' @param loggedEvents Calculated field
+#' @param chainSeed Calculated field
 #' @param version Calculated field
 #' @param date Calculated field
 #' @return
@@ -48,7 +49,7 @@
 #'    \item{\code{predictorMatrix}:}{A numerical matrix of containing
 #'    integers specifying the predictor set.}
 #'    \item{\code{visitSequence}:}{A vector of variable and block names that
-#'     specifies how variables and blocks are visited in one iteration throuh
+#'     specifies how variables and blocks are visited in one iteration through
 #'     the data.}
 #'    \item{\code{formulas}:}{A named list of formula's, or expressions that
 #'    can be converted into formula's by \code{as.formula}. List elements
@@ -72,6 +73,15 @@
 #'    \code{chainMean}, containing the variance of the imputed values.}
 #'    \item{\code{loggedEvents}:}{A \code{data.frame} with five columns
 #'    containing warnings, corrective actions, and other inside info.}
+#'    \item{\code{future}:}{If the last iterations ran the chains as futures
+#'    (\code{future = TRUE} in \code{mice()} or \code{mice.mids()}), a list
+#'    with the name of the \pkg{future} plan (\code{plan}), the number of
+#'    processes that ran the chains (\code{workers}), and the process id of
+#'    each chain (\code{pid}); otherwise \code{NULL}.}
+#'    \item{\code{chainSeed}:}{If \code{future = TRUE}, a list with, for
+#'    each chain, the state of its random number stream after the last
+#'    iteration, used by \code{mice.mids()} to continue the chain exactly;
+#'    otherwise \code{NULL}.}
 #'    \item{\code{version}:}{Version number of \code{mice} package that
 #'    created the object.}
 #'    \item{\code{date}:}{Date at which the object was created.}
@@ -88,6 +98,9 @@
 #' (for categorical data, a 'variable' corresponds to a dummy variable)
 #'     \item  Proportional odds regression imputation that does not converge
 #' and is replaced by \code{polyreg}.
+#'     \item A ridge penalty is added because the predictors are (nearly)
+#' multi-collinear, so that the imputation model can be estimated. See
+#' \code{\link{estimice}} for common causes.
 #' }
 #'
 #' Explanation of elements in \code{loggedEvents}:
@@ -145,32 +158,40 @@
 #' print(imp)
 #' @export
 mids <- function(
-    data = data.frame(),
-    imp = list(),
-    m = integer(),
-    where = matrix,
-    blocks = list(),
-    call = match.call(),
-    nmis = integer(),
-    method = character(),
-    predictorMatrix = matrix(),
-    visitSequence = character(),
-    formulas = list(),
-    calltype = character(),
-    post = character(),
-    blots = list(),
-    ignore = logical(),
-    seed = integer(),
-    iteration = integer(),
-    lastSeedValue = tryCatch(
-      get(".Random.seed", envir = globalenv(), mode = "integer", inherits = FALSE),
-      error = function(e) NULL
+  data = data.frame(),
+  imp = list(),
+  m = integer(),
+  where = matrix,
+  blocks = list(),
+  call = match.call(),
+  nmis = integer(),
+  method = character(),
+  predictorMatrix = matrix(),
+  visitSequence = character(),
+  formulas = list(),
+  calltype = character(),
+  post = character(),
+  blots = list(),
+  ignore = logical(),
+  seed = integer(),
+  iteration = integer(),
+  lastSeedValue = tryCatch(
+    get(
+      ".Random.seed",
+      envir = globalenv(),
+      mode = "integer",
+      inherits = FALSE
     ),
-    chainMean = list(),
-    chainVar = list(),
-    loggedEvents = data.frame(),
-    version = packageVersion("mice"),
-    date = Sys.Date()) {
+    error = function(e) NULL
+  ),
+  chainMean = list(),
+  chainVar = list(),
+  loggedEvents = data.frame(),
+  future = NULL,
+  chainSeed = NULL,
+  version = packageVersion("mice"),
+  date = Sys.Date()
+) {
   obj <- list(
     data = data,
     imp = imp,
@@ -193,6 +214,8 @@ mids <- function(
     chainMean = chainMean,
     chainVar = chainVar,
     loggedEvents = loggedEvents,
+    future = future,
+    chainSeed = chainSeed,
     version = packageVersion("mice"),
     date = Sys.Date()
   )
@@ -203,7 +226,7 @@ mids <- function(
 #' Plot the trace lines of the MICE algorithm
 #'
 #' @section Plot:
-#' The \code{plot()} metho plots the trace lines of the MICE algorithm.
+#' The \code{plot()} method plots the trace lines of the MICE algorithm.
 #' The \code{plot} method for a \code{mids} object plots the mean imputed
 #' value per imputation and the mean standard deviation of the imputed
 #' values against the iteration number for each of the $m$ replications.
@@ -228,21 +251,38 @@ mids <- function(
 #' imp <- mice(nhanes, print = FALSE)
 #' plot(imp, bmi + chl ~ .it | .ms, layout = c(2, 1))
 #' @export
-plot.mids <- function(x, y = NULL, theme = mice.theme(), layout = c(2, 3),
-                      type = "l", col = 1:10, lty = 1, ...) {
+plot.mids <- function(
+  x,
+  y = NULL,
+  theme = mice.theme(),
+  layout = c(2, 3),
+  type = "l",
+  col = 1:10,
+  lty = 1,
+  ...
+) {
   strip.combined <- function(which.given, which.panel, factor.levels, ...) {
     if (which.given == 1) {
-      lattice::panel.rect(0, 0, 1, 1,
-                          col = theme$strip.background$col, border = 1
+      lattice::panel.rect(
+        0,
+        0,
+        1,
+        1,
+        col = theme$strip.background$col,
+        border = 1
       )
       lattice::panel.text(
-        x = 0, y = 0.5, pos = 4,
+        x = 0,
+        y = 0.5,
+        pos = 4,
         lab = factor.levels[which.panel[which.given]]
       )
     }
     if (which.given == 2) {
       lattice::panel.text(
-        x = 1, y = 0.5, pos = 2,
+        x = 1,
+        y = 0.5,
+        pos = 2,
         lab = factor.levels[which.panel[which.given]]
       )
     }
@@ -310,8 +350,13 @@ plot.mids <- function(x, y = NULL, theme = mice.theme(), layout = c(2, 3),
   rm(.m)
 
   tp <- lattice::xyplot(
-    x = formula, data = data, groups = .m,
-    type = type, lty = lty, col = col, layout = layout,
+    x = formula,
+    data = data,
+    groups = .m,
+    type = type,
+    lty = lty,
+    col = col,
+    layout = layout,
     scales = list(
       y = list(relation = "free"),
       x = list(alternating = FALSE)

@@ -80,20 +80,33 @@
 #' dslist <- complete(imp, c(0, 3, 5), mild = TRUE)
 #' names(dslist)
 #' @export
-complete.mids <- function(data, action = 1L, include = FALSE,
-                          mild = FALSE, order = c("last", "first"),
-                          ...) {
-  if (!is.mids(data)) stop("'data' not of class 'mids'")
+complete.mids <- function(
+  data,
+  action = 1L,
+  include = FALSE,
+  mild = FALSE,
+  order = c("last", "first"),
+  ...
+) {
+  if (!is.mids(data)) {
+    stop("'data' not of class 'mids'")
+  }
   order <- match.arg(order)
 
   m <- as.integer(data$m)
   if (is.numeric(action)) {
     action <- as.integer(action)
     idx <- action[action >= 0L & action <= m]
-    if (include && all(idx != 0L)) idx <- c(0L, idx)
+    if (include && all(idx != 0L)) {
+      idx <- c(0L, idx)
+    }
     shape <- ifelse(mild, "mild", "stacked")
   } else if (is.character(action)) {
-    if (include) idx <- 0L:m else idx <- 1L:m
+    if (include) {
+      idx <- 0L:m
+    } else {
+      idx <- 1L:m
+    }
     shape <- match.arg(action, c("all", "long", "broad", "repeated", "stacked"))
     shape <- ifelse(shape == "all" || mild, "mild", shape)
   } else {
@@ -132,9 +145,10 @@ complete.mids <- function(data, action = 1L, include = FALSE,
   }
   # must be broad or repeated
   cmp <- bind_cols(mylist)
-  names(cmp) <- paste(rep.int(names(data$data), m),
-                      rep.int(idx, rep.int(ncol(data$data), length(idx))),
-                      sep = "."
+  names(cmp) <- paste(
+    rep.int(names(data$data), m),
+    rep.int(idx, rep.int(ncol(data$data), length(idx))),
+    sep = "."
   )
   if (shape == "broad") {
     return(cmp)
@@ -150,17 +164,28 @@ single.complete <- function(data, where, imp, ell) {
   if (is.null(where)) {
     where <- is.na(data)
   }
+  where <- matrix(
+    where,
+    nrow = nrow(data),
+    ncol = ncol(data),
+    dimnames = dimnames(where)
+  )
   idx <- seq_len(ncol(data))[apply(where, 2, any)]
   for (j in idx) {
     if (is.null(imp[[j]])) {
       data[where[, j], j] <- NA
     } else {
+      values <- imp[[j]][, ell]
+      if (is.logical(data[[j]])) {
+        values <- as.logical(values)
+      }
       if (sum(where[, j]) == nrow(imp[[j]])) {
         # assume equal length
-        data[where[, j], j] <- imp[[j]][, ell]
+        data[where[, j], j] <- values
       } else {
         # index by rowname
-        data[as.numeric(rownames(imp[[j]])), j] <- imp[[j]][, ell]
+        rows <- match(rownames(imp[[j]]), rownames(data))
+        data[rows, j] <- values
       }
     }
   }

@@ -14,9 +14,8 @@ logical value, and are defined in terms of the variables in \code{.data$data}.
 If multiple expressions are specified, they are combined with the \code{&} operator.
 Only rows for which all conditions evaluate to \code{TRUE} are kept.}
 
-\item{.preserve}{Relevant when the \code{.data} input is grouped.
-If \code{.preserve = FALSE} (the default), the grouping structure
-is recalculated based on the resulting data, otherwise the grouping is kept as is.}
+\item{.preserve}{Relevant when the \code{.data} input is grouped. If \code{.preserve = FALSE} (the default), the grouping structure is recalculated based on the
+resulting data, otherwise the grouping is kept as is.}
 }
 \value{
 An S3 object of class \code{mids}
@@ -51,6 +50,8 @@ The function constructs the elements of the filtered \code{mids} object as follo
 \code{chainMean}       \tab Set to \code{NULL}\cr
 \code{chainVar}        \tab Set to \code{NULL}\cr
 \code{loggedEvents}    \tab Equals \code{.data$loggedEvents}\cr
+\code{future}          \tab Equals \code{.data$future}\cr
+\code{chainSeed}       \tab Equals \code{.data$chainSeed}\cr
 \code{version}    \tab Replaced with current version\cr
 \code{date}       \tab Replaced with current date
 }

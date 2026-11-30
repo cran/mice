@@ -1,8 +1,8 @@
 Package: mice
 Type: Package
-Version: 3.19.0
+Version: 3.20.0
 Title: Multivariate Imputation by Chained Equations
-Date: 2025-12-09
+Date: 2026-11-18
 Authors@R: c(person("Stef", "van Buuren", role = c("aut","cre"),
     email = "stef.vanbuuren@tno.nl"),
     person("Karin", "Groothuis-Oudshoorn", role = "aut",
@@ -46,13 +46,16 @@ Authors@R: c(person("Stef", "van Buuren", role = c("aut","cre"),
     person("Florian", "van Leeuwen", role = "ctb",
     email = "f.d.vanleeuwen@uu.nl"),
     person("Frederik", "Fabricius-Bjerre", role = "ctb",
-    email = "frederik@fabriciusbjerre.dk"))
+    email = "frederik@fabriciusbjerre.dk"),
+    person("Masayoshi", "Takahashi", role = "ctb",
+    email = "mtakahashi615@g.chuo-u.ac.jp"))
 Maintainer: Stef van Buuren <stef.vanbuuren@tno.nl>
-Depends: R (>= 2.10.0)
-Imports: broom, dplyr, glmnet, graphics, grDevices, lattice, mitml,
-        nnet, Rcpp, rpart, stats, tidyr, utils
-Suggests: broom.mixed, future, furrr, haven, knitr, literanger, lme4,
-        MASS, miceadds, pan, parallelly, purrr, ranger, randomForest,
+Depends: R (>= 4.1.0)
+Imports: broom, dplyr, graphics, grDevices, lattice, MASS, nnet, Rcpp,
+        rpart, stats, tidyr, utils
+Suggests: broom.mixed, future, future.apply, furrr, glmnet, globals,
+        haven, kernlab, knitr, literanger, lme4, miceadds, mitml, pan,
+        parallelly (>= 1.45.0), progressr, purrr, ranger, randomForest,
         rmarkdown, rstan, survival, testthat
 Description: Multiple imputation using Fully Conditional Specification (FCS)
     implemented by the MICE algorithm as described in Van Buuren and
@@ -71,11 +74,11 @@ LazyData: yes
 URL: https://github.com/amices/mice, https://amices.org/mice/,
         https://stefvanbuuren.name/fimd/
 BugReports: https://github.com/amices/mice/issues
-LinkingTo: cpp11, Rcpp
+LinkingTo: Rcpp
 License: GPL (>= 2)
-RoxygenNote: 7.3.3
+Config/roxygen2/version: 8.1.1
 NeedsCompilation: yes
-Packaged: 2025-12-10 07:18:53 UTC; buurensv
+Packaged: 2026-11-27 07:49:06 UTC; buurensv
 Author: Stef van Buuren [aut, cre],
   Karin Groothuis-Oudshoorn [aut],
   Gerko Vink [ctb],
@@ -97,6 +100,7 @@ Author: Stef van Buuren [aut, cre],
   Hanne Oberman [ctb],
   Stephen Wade [ctb],
   Florian van Leeuwen [ctb],
-  Frederik Fabricius-Bjerre [ctb]
+  Frederik Fabricius-Bjerre [ctb],
+  Masayoshi Takahashi [ctb]
 Repository: CRAN
-Date/Publication: 2025-12-10 08:30:02 UTC
+Date/Publication: 2026-11-30 10:40:02 UTC

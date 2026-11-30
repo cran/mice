@@ -9,10 +9,12 @@
 #' @examples
 #' make.method(nhanes2)
 #' @export
-make.method <- function(data,
-                        where = make.where(data),
-                        blocks = make.blocks(data),
-                        defaultMethod = c("pmm", "logreg", "polyreg", "polr")) {
+make.method <- function(
+  data,
+  where = make.where(data),
+  blocks = make.blocks(data),
+  defaultMethod = c("pmm", "logreg", "polyreg", "polr")
+) {
   method <- rep("", length(blocks))
   names(method) <- names(blocks)
   for (j in names(blocks)) {
@@ -67,8 +69,10 @@ check.method <- function(method, data, where, blocks, defaultMethod) {
 
   # Check whether all names(method) are non-empty and match names(blocks)
   if (!all(names(method) %in% names(blocks))) {
-    stop("All elements of 'method' must be named and match blocks.",
-         call. = FALSE)
+    stop(
+      "All elements of 'method' must be named and match blocks.",
+      call. = FALSE
+    )
   }
 
   # check whether the requested imputation methods are on the search path
@@ -82,50 +86,94 @@ check.method <- function(method, data, where, blocks, defaultMethod) {
     if (length(method[active.check]) == 0) fullNames <- character(0)
   }
 
+  # stop early if an active imputation method does not exist
+  active <- unique(method[which(active.check & !is.na(method))])
+  found <- vapply(
+    active,
+    function(a) exists(paste0("mice.impute.", a), mode = "function"),
+    logical(1)
+  )
+  if (!all(found)) {
+    stop(
+      "Imputation method(s) not found: ",
+      paste0("'", active[!found], "'", collapse = ", "),
+      ". There is no function ",
+      paste0("mice.impute.", active[!found], "()", collapse = ", "),
+      ". Check the spelling, or load the package that provides it.",
+      call. = FALSE
+    )
+  }
+
   # type checks on built-in imputation methods
   for (j in names(blocks)) {
     vname <- blocks[[j]]
     y <- data[, vname, drop = FALSE]
     mj <- method[j]
     mlist <- list(
-      m1 = c("logreg", "logreg.boot", "polyreg", "lda", "polr",
-             "lasso.logreg"),
+      m1 = c("logreg", "logreg.boot", "polyreg", "lda", "polr", "lasso.logreg"),
       m2 = c(
-        "norm", "norm.nob", "norm.predict", "norm.boot",
-        "mean", "2l.norm", "2l.pan",
-        "2lonly.norm", "2lonly.pan",
-        "quadratic", "ri", "lasso.norm"
+        "norm",
+        "norm.nob",
+        "norm.predict",
+        "norm.boot",
+        "mean",
+        "2l.norm",
+        "2l.pan",
+        "2lonly.norm",
+        "2lonly.pan",
+        "quadratic",
+        "ri",
+        "lasso.norm"
       ),
       m3 = c(
-        "norm", "norm.nob", "norm.predict", "norm.boot",
-        "mean", "2l.norm", "2l.pan",
-        "2lonly.norm", "2lonly.pan",
-        "quadratic", "logreg", "logreg.boot",
-        "lasso.logreg", "ri", "lasso.norm"
+        "norm",
+        "norm.nob",
+        "norm.predict",
+        "norm.boot",
+        "mean",
+        "2l.norm",
+        "2l.pan",
+        "2lonly.norm",
+        "2lonly.pan",
+        "quadratic",
+        "logreg",
+        "logreg.boot",
+        "lasso.logreg",
+        "ri",
+        "lasso.norm"
       )
     )
     cond1 <- sapply(y, is.numeric)
     cond2 <- sapply(y, is.factor) & sapply(y, nlevels) == 2
     cond3 <- sapply(y, is.factor) & sapply(y, nlevels) > 2
     if (any(cond1) && mj %in% mlist$m1) {
-      warning("Type mismatch for variable(s): ",
-              paste(vname[cond1], collapse = ", "),
-              "\nImputation method ", mj, " is for categorical data.",
-              call. = FALSE
+      warning(
+        "Type mismatch for variable(s): ",
+        paste(vname[cond1], collapse = ", "),
+        "\nImputation method ",
+        mj,
+        " is for categorical data.",
+        call. = FALSE
       )
     }
     if (any(cond2) && mj %in% mlist$m2) {
-      warning("Type mismatch for variable(s): ",
-              paste(vname[cond2], collapse = ", "),
-              "\nImputation method ", mj, " is not for factors.",
-              call. = FALSE
+      warning(
+        "Type mismatch for variable(s): ",
+        paste(vname[cond2], collapse = ", "),
+        "\nImputation method ",
+        mj,
+        " is not for factors.",
+        call. = FALSE
       )
     }
     if (any(cond3) && mj %in% mlist$m3) {
-      warning("Type mismatch for variable(s): ",
-              paste(vname[cond3], collapse = ", "),
-              "\nImputation method ", mj, " is not for factors with >2 levels.",
-              call. = FALSE
+      warning(
+        "Type mismatch for variable(s): ",
+        paste(vname[cond3], collapse = ", "),
+        "\nImputation method ",
+        mj,
+        " is not for factors with >2 levels.",
+        call. = FALSE
       )
     }
   }

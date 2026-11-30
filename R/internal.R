@@ -9,15 +9,28 @@ impute.with.na <- function(x, wy) !complete.cases(x) & wy
 check.df <- function(x, y, ry) {
   # if needed, writes the df warning message to the log
   df <- sum(ry) - ncol(x) - 1
-  mess <- paste("df set to 1. # observed cases:", sum(ry), " # predictors:", ncol(x) + 1)
+  mess <- paste(
+    "df set to 1. # observed cases:",
+    sum(ry),
+    " # predictors:",
+    ncol(x) + 1
+  )
   if (df < 1 && sum(ry) > 0) {
     updateLog(out = mess, frame = 4)
   }
 }
 
 
-remove.lindep <- function(x, y, ry, eps = 1e-04, maxcor = 0.99,
-                          allow.na = TRUE, frame = 4, ...) {
+remove.lindep <- function(
+  x,
+  y,
+  ry,
+  eps = 1e-04,
+  maxcor = 0.99,
+  allow.na = TRUE,
+  frame = 4,
+  ...
+) {
   # returns a logical vector of length ncol(x)
 
   if (ncol(x) == 0) {
@@ -40,37 +53,39 @@ remove.lindep <- function(x, y, ry, eps = 1e-04, maxcor = 0.99,
   xobs <- x[ry, , drop = FALSE]
   yobs <- as.numeric(y[ry])
   if (var(yobs) < eps) {
-    return(rep(FALSE, ncol(xobs)))
-  }
-
-  keep <- unlist(apply(xobs, 2, var) > eps)
-  keep[is.na(keep)] <- FALSE
-  highcor <- suppressWarnings(unlist(apply(xobs, 2, cor, yobs) < maxcor))
-  keep <- keep & highcor
-  if (all(!keep)) {
-    updateLog(
-      out = "All predictors are constant or have too high correlation.",
-      frame = frame
+    # constant outcome: drop all predictors
+    keep <- rep(FALSE, ncol(xobs))
+  } else {
+    keep <- unlist(apply(xobs, 2, var) > eps)
+    keep[is.na(keep)] <- FALSE
+    highcor <- suppressWarnings(
+      unlist(apply(xobs, 2, function(v) abs(cor(v, yobs)) < maxcor))
     )
+    keep <- keep & highcor
+    keep[is.na(keep)] <- FALSE
+    if (all(!keep)) {
+      updateLog(
+        out = "All predictors are constant or have too high correlation.",
+        frame = frame
+      )
+    }
+
+    # remove linear dependencies among the remaining predictors
+    k <- sum(keep)
+    if (k > 1L) {
+      cx <- cor(xobs[, keep, drop = FALSE], use = "all.obs")
+      eig <- eigen(cx, symmetric = TRUE)
+      while (k > 1L && eig$values[k] / eig$values[1] < eps) {
+        j <- order(abs(eig$vectors[, k]), decreasing = TRUE)[1]
+        keep[which(keep)[j]] <- FALSE
+        cx <- cx[-j, -j, drop = FALSE]
+        k <- k - 1
+        eig <- eigen(cx, symmetric = TRUE)
+      }
+    }
   }
 
-  # no need to calculate correlations, so return
-  k <- sum(keep)
-  if (k <= 1L) {
-    return(keep)
-  } # at most one TRUE
-
-  # correlation between x's
-  cx <- cor(xobs[, keep, drop = FALSE], use = "all.obs")
-  eig <- eigen(cx, symmetric = TRUE)
-  ncx <- cx
-  while (eig$values[k] / eig$values[1] < eps) {
-    j <- seq_len(k)[order(abs(eig$vectors[, k]), decreasing = TRUE)[1]]
-    keep[keep][j] <- FALSE
-    ncx <- cx[keep[keep], keep[keep], drop = FALSE]
-    k <- k - 1
-    eig <- eigen(ncx)
-  }
+  # log every removed predictor, whatever the reason (#306)
   if (!all(keep)) {
     out <- paste(dimnames(x)[[2]][!keep], collapse = ", ")
     updateLog(out = out, frame = frame)
@@ -97,10 +112,10 @@ find.collinear <- function(x, threshold = 0.999, ...) {
 
 updateLog <- function(out = NULL, meth = NULL, frame = 1) {
   # find structures defined a mice() level
-  pos_state <- ma_exists("state", frame)$pos
+  pos_state <- ma_exists(".mice.state", frame)$pos
   pos_loggedEvents <- ma_exists("loggedEvents", frame)$pos
 
-  s <- get("state", pos_state)
+  s <- get(".mice.state", pos_state)
   r <- get("loggedEvents", pos_loggedEvents)
 
   rec <- data.frame(
@@ -115,7 +130,7 @@ updateLog <- function(out = NULL, meth = NULL, frame = 1) {
     rec <- rbind(r, rec)
   }
   s$log <- TRUE
-  assign("state", s, pos = pos_state, inherits = TRUE)
+  assign(".mice.state", s, pos = pos_state, inherits = TRUE)
   assign("loggedEvents", rec, pos = pos_loggedEvents, inherits = TRUE)
   return()
 }

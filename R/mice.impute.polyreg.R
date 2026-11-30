@@ -51,8 +51,16 @@
 #' @family univariate imputation functions
 #' @keywords datagen
 #' @export
-mice.impute.polyreg <- function(y, ry, x, wy = NULL, nnet.maxit = 100,
-                                nnet.trace = FALSE, nnet.MaxNWts = 1500, ...) {
+mice.impute.polyreg <- function(
+  y,
+  ry,
+  x,
+  wy = NULL,
+  nnet.maxit = 100,
+  nnet.trace = FALSE,
+  nnet.MaxNWts = 1500,
+  ...
+) {
   if (is.null(wy)) {
     wy <- !ry
   }
@@ -67,8 +75,7 @@ mice.impute.polyreg <- function(y, ry, x, wy = NULL, nnet.maxit = 100,
   w <- aug$w
 
   fy <- as.factor(y)
-  nc <- length(levels(fy))
-  un <- rep(runif(sum(wy)), each = nc)
+  un <- runif(sum(wy))
 
   xy <- cbind.data.frame(y = y, x = x)
 
@@ -82,9 +89,13 @@ mice.impute.polyreg <- function(y, ry, x, wy = NULL, nnet.maxit = 100,
     return(rep(levels(fy)[cat.has.all.obs], sum(wy)))
   }
 
-  fit <- nnet::multinom(formula(xy),
-    data = xy[ry, , drop = FALSE], weights = w[ry],
-    maxit = nnet.maxit, trace = nnet.trace, MaxNWts = nnet.MaxNWts,
+  fit <- nnet::multinom(
+    formula(xy),
+    data = xy[ry, , drop = FALSE],
+    weights = w[ry],
+    maxit = nnet.maxit,
+    trace = nnet.trace,
+    MaxNWts = nnet.MaxNWts,
     ...
   )
   post <- predict(fit, xy[wy, , drop = FALSE], type = "probs")
@@ -94,8 +105,8 @@ mice.impute.polyreg <- function(y, ry, x, wy = NULL, nnet.maxit = 100,
   if (is.vector(post)) {
     post <- matrix(c(1 - post, post), ncol = 2)
   }
-  draws <- un > apply(post, 1, cumsum)
-  idx <- 1 + apply(draws, 2, sum)
+  draws <- un > t(apply(post, 1, cumsum))
+  idx <- 1 + rowSums(draws)
 
   levels(fy)[idx]
 }

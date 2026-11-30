@@ -11,6 +11,7 @@
 #' @param data A data frame containing the data.
 #' @param timevar The name of the time variable in \code{data}.
 #' @param statusvar The name of the event variable, e.g. death in \code{data}.
+#' @param \dots Other named arguments passed down to \code{survival::coxph()}
 #' @return A vector with \code{nrow(data)} elements containing the Nelson-Aalen
 #' estimates of the cumulative hazard function.
 #' @author Stef van Buuren, 2012
@@ -23,20 +24,21 @@
 #' Chapman & Hall/CRC. Boca Raton, FL.
 #' @keywords misc
 #' @examples
-#' require(MASS)
+#' if (requireNamespace("survival", quietly = TRUE)) {
+#'   leuk <- MASS::leuk
+#'   leuk$status <- 1 ## no censoring occurs in leuk data (MASS)
+#'   ch <- nelsonaalen(leuk, time, status)
+#'   plot(x = leuk$time, y = ch, ylab = "Cumulative hazard", xlab = "Time")
 #'
-#' leuk$status <- 1 ## no censoring occurs in leuk data (MASS)
-#' ch <- nelsonaalen(leuk, time, status)
-#' plot(x = leuk$time, y = ch, ylab = "Cumulative hazard", xlab = "Time")
-#'
-#' ### See example on http://www.engineeredsoftware.com/lmar/pe_cum_hazard_function.htm
-#' time <- c(43, 67, 92, 94, 149, rep(149, 7))
-#' status <- c(rep(1, 5), rep(0, 7))
-#' eng <- data.frame(time, status)
-#' ch <- nelsonaalen(eng, time, status)
-#' plot(x = time, y = ch, ylab = "Cumulative hazard", xlab = "Time")
+#'   ### See example on http://www.engineeredsoftware.com/lmar/pe_cum_hazard_function.htm
+#'   time <- c(43, 67, 92, 94, 149, rep(149, 7))
+#'   status <- c(rep(1, 5), rep(0, 7))
+#'   eng <- data.frame(time, status)
+#'   ch <- nelsonaalen(eng, time, status)
+#'   plot(x = time, y = ch, ylab = "Cumulative hazard", xlab = "Time")
+#' }
 #' @export
-nelsonaalen <- function(data, timevar, statusvar) {
+nelsonaalen <- function(data, timevar, statusvar, ...) {
   if (!is.data.frame(data)) {
     stop("Data must be a data frame")
   }
@@ -45,7 +47,15 @@ nelsonaalen <- function(data, timevar, statusvar) {
   time <- data[, timevar, drop = TRUE]
   status <- data[, statusvar, drop = TRUE]
 
-  hazard <- survival::basehaz(survival::coxph(survival::Surv(time, status) ~ 1))
-  idx <- match(time, hazard[, "time"])
+  install.on.demand("survival")
+  coxph_obj <- survival::coxph(survival::Surv(time, status) ~ 1, ...)
+  hazard <- survival::basehaz(coxph_obj)
+
+  # Adjust depending on near-tie correction
+  idx <- if (coxph_obj$timefix) {
+    match(coxph_obj$y[, "time"], hazard[, "time"])
+  } else {
+    match(time, hazard[, "time"])
+  }
   hazard[idx, "hazard"]
 }

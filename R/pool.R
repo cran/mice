@@ -151,7 +151,9 @@
 pool <- function(object, dfcom = NULL, rule = NULL, custom.t = NULL) {
   call <- match.call()
 
-  if (!is.list(object)) stop("Argument 'object' not a list", call. = FALSE)
+  if (!is.list(object)) {
+    stop("Argument 'object' not a list", call. = FALSE)
+  }
   object <- as.mira(object)
   m <- length(object$analyses)
 
@@ -161,17 +163,32 @@ pool <- function(object, dfcom = NULL, rule = NULL, custom.t = NULL) {
   }
 
   model <- getfit(object, 1L)
+  if (inherits(model, "htest")) {
+    stop(
+      "pool() cannot pool the results of `",
+      model$method,
+      "`, which has no estimate with a standard error. ",
+      "Use D2() to pool test statistics or p-values.",
+      call. = FALSE
+    )
+  }
   dfcom <- get.dfcom(model, dfcom)
-  w <- summary(getfit(object), type = "tidy", exponentiate = FALSE, dfcom = dfcom)
+  w <- summary(
+    getfit(object),
+    type = "tidy",
+    exponentiate = FALSE,
+    dfcom = dfcom
+  )
   pooled <- pool.vector(w, dfcom = dfcom, custom.t = custom.t, rule = rule)
 
   # mipo object
   rr <- list(
-    call = call, m = m,
+    call = call,
+    m = m,
     pooled = pooled,
     glanced = get.glanced(object)
   )
-  class(rr) <- c("mipo", "data.frame")
+  class(rr) <- "mipo"
   rr
 }
 

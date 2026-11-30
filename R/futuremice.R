@@ -11,6 +11,11 @@
 #' \code{future_map} to allow the use of \code{futuremice} on Mac, Linux and
 #' Windows systems.
 #'
+#' The recommended way to run the chains in
+#' parallel is \code{mice(..., future = TRUE)}, which uses the \pkg{future}
+#' plan set by the user. See the section \emph{Parallel imputation} in
+#' \code{\link{mice}()}. \code{futuremice()} is kept for backward
+#' compatibility.
 #'
 #' This wrapper function combines the output of \code{\link[furrr]{future_map}} with
 #' function \code{\link{ibind}} from the \code{\link{mice}} package. A
@@ -29,7 +34,7 @@
 #' @aliases futuremice
 #' @param data A data frame or matrix containing the incomplete data. Similar to
 #' the first argument of \code{\link{mice}}.
-#' @param m The number of desired imputated datasets. By default $m=5$ as with
+#' @param m The number of desired imputed datasets. By default $m=5$ as with
 #' \code{mice}
 #' @param parallelseed A scalar to be used to obtain reproducible results over
 #' the futures. The default \code{parallelseed = NA} will result in a seed value
@@ -46,7 +51,7 @@
 #' The default \code{multisession} resolves futures asynchronously (in parallel)
 #' in separate \code{R} sessions running in the background. See
 #' \code{\link[future]{plan}} for more information on future plans.
-#' @param packages A character vector with additional packages to be used in 
+#' @param packages A character vector with additional packages to be used in
 #' \code{mice} (e.g., for using external imputation functions).
 #' @param globals A character string with additional functions to be exported to
 #' each future (e.g., user-written imputation functions).
@@ -77,9 +82,18 @@
 #' }
 #'
 #' @export
-futuremice <- function(data, m = 5, parallelseed = NA, n.core = NULL, seed = NA,
-                       use.logical = TRUE, future.plan = "multisession", 
-                       packages = NULL, globals = NULL, ...) {
+futuremice <- function(
+  data,
+  m = 5,
+  parallelseed = NA,
+  n.core = NULL,
+  seed = NA,
+  use.logical = TRUE,
+  future.plan = "multisession",
+  packages = NULL,
+  globals = NULL,
+  ...
+) {
   # check if packages available
   install.on.demand("parallelly", ...)
   install.on.demand("furrr", ...)
@@ -94,8 +108,12 @@ futuremice <- function(data, m = 5, parallelseed = NA, n.core = NULL, seed = NA,
     stop("Data has no missing values")
   }
 
-  # number of available cores
-  available <- parallelly::availableCores(logical = use.logical)
+  # number of available cores, keeping one free, at least 1 and at most m
+  available <- parallelly::availableCores(
+    logical = use.logical,
+    omit = 1,
+    max = m
+  )
 
   # set the number of cores
   n.core <- check.cores(n.core, available, m)
@@ -112,60 +130,66 @@ futuremice <- function(data, m = 5, parallelseed = NA, n.core = NULL, seed = NA,
     if (n.core > 1) {
       if (interactive()) {
         msg <- "Be careful; specifying seed rather than parallelseed results in duplicate imputations.\nDo you want to continue?\n"
-        ask <- askYesNo(msg, prompts = getOption("askYesNo", gettext(c("Yes", "No, ignore seed", "Cancel"))))
+        ask <- askYesNo(
+          msg,
+          prompts = getOption(
+            "askYesNo",
+            gettext(c("Yes", "No, ignore seed", "Cancel"))
+          )
+        )
 
         if (isTRUE(ask)) {
           seed <- seed
-          warning("Be careful; the imputations will be the same over the cores.")
+          warning(
+            "Be careful; the imputations will be the same over the cores."
+          )
         } else if (isFALSE(ask)) {
           seed <- NA
-          message("Parallelseed is specified for you, and is accessible in the output object under $parallelseed.")
+          message(
+            "Parallelseed is specified for you, and is accessible in the output object under $parallelseed."
+          )
         } else if (is.na(ask)) {
-          stop("You stopped futuremice. To obtain unique, but reproducible imputations, specify parallelseed.")
+          stop(
+            "You stopped futuremice. To obtain unique, but reproducible imputations, specify parallelseed."
+          )
         }
       } else {
-        warning("Be careful; the imputations will be identical over the cores. Perhaps you want to specify parallelseed, for unique, but reproducible results.")
+        warning(
+          "Be careful; the imputations will be identical over the cores. Perhaps you want to specify parallelseed, for unique, but reproducible results."
+        )
       }
     }
   }
   if (!is.na(parallelseed)) {
     set.seed(parallelseed)
   } else {
-    if(!exists(".Random.seed")) {
+    if (!exists(".Random.seed")) {
       set.seed(NULL)
     }
     parallelseed <- get(
       ".Random.seed",
-      envir = globalenv(), 
+      envir = globalenv(),
       mode = "integer",
       inherits = FALSE
     )
   }
 
-  # start multisession
-  future::plan(future.plan,
-    workers = n.core
-  )
+  # start multisession, restore the plan of the user on exit
+  oldplan <- future::plan(future.plan, workers = n.core)
+  on.exit(future::plan(oldplan), add = TRUE)
 
   # begin future
   imps <- furrr::future_map(
-    n.imp.core, 
+    n.imp.core,
     function(x) {
-      mice(data = data,
-           m = x,
-           printFlag = FALSE,
-           seed = seed,
-           ...
-      )},
+      mice(data = data, m = x, printFlag = FALSE, seed = seed, ...)
+    },
     .options = furrr::furrr_options(
       seed = TRUE,
       globals = globals,
       packages = packages
     )
   )
-
-  # end multisession
-  future::plan(future::sequential)
 
   # stitch future into mids
 
@@ -186,14 +210,18 @@ futuremice <- function(data, m = 5, parallelseed = NA, n.core = NULL, seed = NA,
   return(imp)
 }
 
+# available is the number of usable cores, as returned by
+# parallelly::availableCores(omit = 1, max = m), so at least 1
 check.cores <- function(n.core, available, m) {
+  available <- max(1L, min(available, m))
   if (is.null(n.core)) {
-    n.core <- min(available - 1, m)
-  } else {
-    if (n.core > available | n.core > m) {
-      warning(paste("'n.core' exceeds the maximum number of available cores on your machine or the number of imputations, and is set to", min(available - 1, m)))
-    }
-    n.core <- min(available - 1, m, n.core)
+    return(available)
   }
-  n.core
+  if (n.core > available) {
+    warning(paste(
+      "'n.core' exceeds the maximum number of available cores on your machine or the number of imputations, and is set to",
+      available
+    ))
+  }
+  min(available, n.core)
 }

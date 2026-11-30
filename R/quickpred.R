@@ -34,6 +34,12 @@
 #' relatively small. Using a square matrix extends the idea to the columns, so
 #' that one can also apply cellwise thresholds.
 #'
+#' Variables without missing data get their predictors in the same way, from
+#' the correlations among the data. Their rows are not used unless the
+#' \code{where} argument of \code{\link{mice}()} asks to impute observed
+#' values. Earlier versions set these rows to zero, so that such variables
+#' were then imputed without any predictor.
+#'
 #' @note \code{quickpred()} uses \code{\link[base]{data.matrix}} to convert
 #' factors to numbers through their internal codes. Especially for unordered
 #' factors the resulting quantification may not make sense.
@@ -85,22 +91,37 @@
 #' # use it directly from mice
 #' imp <- mice(nhanes, pred = quickpred(nhanes, minpuc = 0.25, include = "age"))
 #' @export
-quickpred <- function(data, mincor = 0.1, minpuc = 0, include = "",
-                      exclude = "", method = "pearson") {
+quickpred <- function(
+  data,
+  mincor = 0.1,
+  minpuc = 0,
+  include = "",
+  exclude = "",
+  method = "pearson"
+) {
   data <- check.dataform(data)
 
   # initialize
   nvar <- ncol(data)
-  predictorMatrix <- matrix(0, nrow = nvar, ncol = nvar, dimnames = list(names(data), names(data)))
+  predictorMatrix <- matrix(
+    0,
+    nrow = nvar,
+    ncol = nvar,
+    dimnames = list(names(data), names(data))
+  )
   x <- data.matrix(data)
   r <- !is.na(x)
 
   # include predictors with
   # 1) pairwise correlation among data
   # 2) pairwise correlation of data with response indicator higher than mincor
-  suppressWarnings(v <- abs(cor(x, use = "pairwise.complete.obs", method = method)))
+  suppressWarnings(
+    v <- abs(cor(x, use = "pairwise.complete.obs", method = method))
+  )
   v[is.na(v)] <- 0
-  suppressWarnings(u <- abs(cor(y = x, x = r, use = "pairwise.complete.obs", method = method)))
+  suppressWarnings(
+    u <- abs(cor(y = x, x = r, use = "pairwise.complete.obs", method = method))
+  )
   u[is.na(u)] <- 0
   maxc <- pmax(v, u)
   predictorMatrix[maxc > mincor] <- 1
@@ -122,7 +143,6 @@ quickpred <- function(data, mincor = 0.1, minpuc = 0, include = "",
 
   # some final processing
   diag(predictorMatrix) <- 0
-  predictorMatrix[colSums(!r) == 0, ] <- 0
 
   predictorMatrix
 }

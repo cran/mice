@@ -56,15 +56,28 @@
 #' ini <- mice(nhanes, blocks = blocks, method = method, maxit = 0)
 #' pred <- ini$pred
 #' pred["B1", "hyp"] <- -2
-#' imp <- mice(nhanes, blocks = blocks, method = method, pred = pred, maxit = 1)
+#' if (requireNamespace("mitml", quietly = TRUE)) {
+#'   imp <- mice(nhanes, blocks = blocks, method = method, pred = pred, maxit = 1)
+#' }
 #' @export
-mice.impute.panImpute <- function(data, formula, type, m = 1, silent = TRUE,
-                                  format = "imputes", ...) {
+mice.impute.panImpute <- function(
+  data,
+  formula,
+  type,
+  m = 1,
+  silent = TRUE,
+  format = "imputes",
+  ...
+) {
   install.on.demand("mitml", ...)
 
   nat <- mitml::panImpute(
-    data = data, formula = formula, type = type,
-    m = m, silent = silent, ...
+    data = data,
+    formula = formula,
+    type = type,
+    m = m,
+    silent = silent,
+    ...
   )
 
   if (format == "native") {

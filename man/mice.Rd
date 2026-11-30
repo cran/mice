@@ -21,10 +21,12 @@ mice(
   post = NULL,
   defaultMethod = c("pmm", "logreg", "polyreg", "polr"),
   maxit = 5,
-  printFlag = TRUE,
+  print = getOption("mice.print", getOption("mice.printFlag", TRUE)),
   seed = NA,
   data.init = NULL,
-  ...
+  future = FALSE,
+  ...,
+  printFlag = print
 )
 }
 \arguments{
@@ -50,7 +52,9 @@ variable is used as a predictor for the target block (in the rows).
 By default, the \code{predictorMatrix} is a square matrix of \code{ncol(data)}
 rows and columns with all 1's, except for the diagonal.
 Note: For two-level imputation models (which have \code{"2l"} in their names)
-other codes (e.g, \code{2} or \code{-2}) are also allowed.}
+other codes (e.g, \code{2} or \code{-2}) are also allowed. The cluster
+variable (code \code{-2}) can be integer, numeric or factor, but not
+character. See the article "Codes in the predictor matrix".}
 
 \item{ignore}{A logical vector of \code{nrow(data)} elements indicating
 which rows are ignored when creating the imputation model. The default
@@ -68,7 +72,7 @@ as \code{data} indicating where in the data the imputations should be
 created. The default, \code{where = is.na(data)}, specifies that the
 missing data should be imputed. The \code{where} argument may be used to
 overimpute observed data, or to skip imputations for selected missing values.
-Note: Imputation methods that generate imptutations outside of
+Note: Imputation methods that generate imputations outside of
 \code{mice}, like \code{mice.impute.panImpute()} may depend on a complete
 predictor space. In that case, a custom \code{where} matrix can not be
 specified.}
@@ -133,7 +137,16 @@ expressions as strings. Each string is parsed and
 executed within the \code{sampler()} function to post-process
 imputed values during the iterations.
 The default is a vector of empty strings, indicating no post-processing.
-Multivariate (block) imputation methods ignore the \code{post} parameter.}
+Multivariate (block) imputation methods ignore the \code{post} parameter.
+The expression can use the current variable \code{j}, the iteration
+\code{k}, the column \code{i} of the imputations and the imputation
+number \code{chain}, for example
+\code{"imp[[j]][, i] <- squeeze(imp[[j]][, i], c(100, 300))"}. Use
+\code{i} to index \code{imp[[j]]}, and \code{chain} for anything that
+should differ between imputations, e.g.
+\code{"imp[[j]][, i] <- imp[[j]][, i] + delta[chain]"}. The two are equal
+for \code{future = FALSE}, but with \code{future = TRUE} each chain
+has only one column, so \code{i} is always 1.}
 
 \item{defaultMethod}{A vector of length 4 containing the default
 imputation methods for 1) numeric data, 2) factor data with 2 levels, 3)
@@ -146,8 +159,10 @@ levels) \code{polr}, proportional odds model for (ordered, > 2 levels).}
 
 \item{maxit}{A scalar giving the number of iterations. The default is 5.}
 
-\item{printFlag}{If \code{TRUE}, \code{mice} will print history on console.
-Use \code{print=FALSE} for silent computation.}
+\item{print}{Logical. If \code{TRUE} (default), \code{mice()} prints the
+iteration history on the console. Use \code{print = FALSE} for silent
+computation. The default can be set for the session by
+\code{options(mice.print = FALSE)}.}
 
 \item{seed}{An integer that is used as argument by the \code{set.seed()} for
 offsetting the random number generator. Default is to leave the random number
@@ -160,8 +175,23 @@ are created by a simple random draw from the data. Note that specification of
 \code{data.init} will start all \code{m} Gibbs sampling streams from the same
 imputation.}
 
+\item{future}{Logical. If \code{TRUE}, the \code{m} imputation chains are
+run as futures on the current \pkg{future} plan, using the \pkg{future}
+and \pkg{future.apply} packages. Set the plan before the call, e.g. by
+\code{future::plan(future::multisession)}, to run the chains in parallel.
+The default \code{future = FALSE} uses the classic sequential sampler,
+which performs each iteration for all chains before it starts the next
+one, and, with \code{print = TRUE}, prints the iteration history while
+it runs. See the section
+\emph{Parallel imputation} for details.}
+
 \item{\dots}{Named arguments that are passed down to the univariate imputation
 functions.}
+
+\item{printFlag}{Legacy name of \code{print}, kept for backward
+compatibility. If given, it takes precedence over \code{print}. New
+code should use \code{print}. The option \code{mice.printFlag} is
+still respected if \code{mice.print} is not set.}
 }
 \value{
 Returns an S3 object of class \code{\link[=mids-class]{mids}}
@@ -376,6 +406,85 @@ depend on the operating system. See the discussion in the
 "R Installation and Administration" guide for further information.
 }
 
+\section{Parallel imputation}{
+
+The \code{m} chains of the Gibbs sampler are independent: imputation
+\code{i} only uses the values from chain \code{i}. With
+\code{future = TRUE}, \code{mice()} initializes the imputations as usual,
+and then runs each chain over all \code{maxit} iterations as a separate
+future by \code{future.apply::future_lapply()}. The results are combined
+into one \code{mids} object, including \code{chainMean}, \code{chainVar}
+and \code{loggedEvents}.
+
+The chains run on the \pkg{future} plan set by the user, which
+\code{mice()} uses as is and never changes. The user thus chooses the
+backend and the number of workers, for example
+\code{future::plan(future::multisession, workers = 4)}. Under the default
+plan, \code{sequential}, the chains run one after the other.
+
+Each chain gets its own random number stream (\code{future.seed = TRUE}).
+Results with the same \code{seed} are therefore reproducible across runs
+with \code{future = TRUE}, also for a different plan or number of workers,
+but they differ from those of \code{future = FALSE}, where all chains
+draw from one random number stream.
+
+Running chains in parallel adds the cost of starting workers and copying
+the data to them. It pays off for large data or for slow imputation
+methods, but usually not for small data. With \code{print = TRUE},
+\code{mice()} reports the plan, the number of workers that ran the
+chains and the total time, instead of the iteration history.
+Imputation methods defined by the user, for example
+\code{mice.impute.mymethod()} in the global environment, are sent to the
+workers, together with the objects from the global environment they use.
+Imputation methods from other packages must be installed on the workers.
+Within \code{post}, the column index \code{i} is always 1, as each
+worker holds one chain; use \code{chain} for the imputation number (see
+argument \code{post}).
+Methods that are multithreaded themselves can oversubscribe the cores
+when several chains run at the same time. \pkg{future} prevents nested
+parallelism by setting \code{parallelly::availableCores()} to 1 on its
+workers, and \code{method = "rf"} caps the number of threads of
+\pkg{ranger} and \pkg{literanger} at this value, so each chain then uses
+one thread. This does not change the imputations. A thread count set by
+the user takes precedence (see \code{\link{mice.impute.rf}()}). Other
+sources of threads, such as a multithreaded BLAS library, are not
+limited by \code{mice()}.
+The \code{mids} object stores the plan, the number of workers and the
+process id of each chain (\code{future}), and the state of the random
+number stream of each chain (\code{chainSeed}).
+\code{\link{mice.mids}()} uses these to continue the chains as futures,
+with the same result as a single call with all iterations.
+}
+
+\section{Errors during imputation}{
+
+If an imputation method or a \code{post} statement fails, \code{mice()}
+stops with an error of class \code{mice_sampler_error} that names the
+iteration, the imputation (the chain), the variable and the method at
+which the error occurred, followed by the original message. This also
+holds for \code{future = TRUE}, where a failing chain stops all chains.
+The fields \code{iteration}, \code{imputation}, \code{variable},
+\code{method} and \code{post} of the condition contain these details, and
+the field \code{parent} holds the original error, e.g.
+\code{e <- tryCatch(mice(...), error = identity); e$parent}.
+}
+
+\section{Progress reporting}{
+
+If the \pkg{progressr} package is installed, \code{mice()} and
+\code{\link{mice.mids}()} signal one progress step after each iteration of
+each chain, \code{m * maxit} steps in total, with a message such as
+\code{"iter 3, imp 2"}. This works for both \code{future = FALSE} and
+\code{future = TRUE}; in the latter case the steps are relayed from the
+workers while the chains run. The progress is only shown if the user
+enables it, for example by
+\code{progressr::with_progress(imp <- mice(nhanes, future = TRUE))}, or
+for the whole session by \code{progressr::handlers(global = TRUE)}. The
+function \code{progressr::handlers()} sets the type of display. Without a
+handler, or without \pkg{progressr}, nothing is shown. Progress reporting
+does not change the imputations.
+}
+
 \examples{
 # do default multiple imputation on a numeric matrix
 imp <- mice(nhanes)
@@ -459,13 +568,15 @@ data sets.} Dissertation. Rotterdam: Erasmus University.
 \code{\link{pool}}, \code{\link{complete}}, \code{\link{ampute}}
 
 \code{\link[=mids-class]{mids}}, \code{\link{with.mids}},
-\code{\link{set.seed}}, \code{\link{complete}}
+\code{\link{set.seed}}, \code{\link{complete}},
+\code{\link[future]{plan}}, \code{\link[future.apply]{future_lapply}}
 }
 \author{
 \strong{Maintainer}: Stef van Buuren \email{stef.vanbuuren@tno.nl}
 
 Authors:
 \itemize{
+  \item Stef van Buuren \email{stef.vanbuuren@tno.nl}
   \item Karin Groothuis-Oudshoorn \email{c.g.m.oudshoorn@utwente.nl}
 }
 
@@ -491,6 +602,7 @@ Other contributors:
   \item Stephen Wade \email{stephematician@gmail.com} [contributor]
   \item Florian van Leeuwen \email{f.d.vanleeuwen@uu.nl} [contributor]
   \item Frederik Fabricius-Bjerre \email{frederik@fabriciusbjerre.dk} [contributor]
+  \item Masayoshi Takahashi \email{mtakahashi615@g.chuo-u.ac.jp} [contributor]
 }
 
 

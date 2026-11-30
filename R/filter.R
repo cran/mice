@@ -40,6 +40,8 @@ dplyr::filter
 #' \code{chainMean}       \tab Set to \code{NULL}\cr
 #' \code{chainVar}        \tab Set to \code{NULL}\cr
 #' \code{loggedEvents}    \tab Equals \code{.data$loggedEvents}\cr
+#' \code{future}          \tab Equals \code{.data$future}\cr
+#' \code{chainSeed}       \tab Equals \code{.data$chainSeed}\cr
 #' \code{version}    \tab Replaced with current version\cr
 #' \code{date}       \tab Replaced with current date
 #' }
@@ -88,7 +90,7 @@ filter.mids <- function(.data, ..., .preserve = FALSE) {
   # Components that need to be subset
   data <- .data$data[include, ]
   ignore <- .data$ignore[include]
-  where <- .data$where[include, ]
+  where <- .data$where[include, , drop = FALSE]
 
   imp <- vector("list", length(.data$imp))
   names(imp) <- names(.data$imp)
@@ -126,6 +128,9 @@ filter.mids <- function(.data, ..., .preserve = FALSE) {
     lastSeedValue = lastSeedValue,
     chainMean = chainMean,
     chainVar = chainVar,
-    loggedEvents = loggedEvents)
+    loggedEvents = loggedEvents,
+    future = .data$future,
+    chainSeed = .data$chainSeed
+  )
   return(midsobj)
 }
